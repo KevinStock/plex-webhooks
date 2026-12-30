@@ -15,6 +15,18 @@ const { isKnownDevice, getKeyByValue } = require('./utils/device');
 // Initialize logger
 logger();
 
+// Add the artwork's main color to a light state.
+// If the artwork can't be loaded, return the state without a color so the lights still change.
+function addArtworkColor(image, state) {
+  return Promise.resolve()
+    .then(() => ColorThief.getColor(image))
+    .then(([r, g, b]) => ({ ...state, "color": rgbToHex(r, g, b) }))
+    .catch(err => {
+      console.log('Could not get artwork color, changing brightness only:', err && err.message || err);
+      return state;
+    });
+}
+
 console.log('Listening...');
 
 app.post('/', upload.single('thumb'), function(req, res, next) {
@@ -55,20 +67,9 @@ app.post('/', upload.single('thumb'), function(req, res, next) {
       // Turn light off.
       console.log('Playing ', mediaTitle);
       console.log('Turning lights down.');
-      options.data = {
-        "power": "on",
-        "brightness": 0.10
-      };
-      ColorThief.getColor(mediaImage)
-        .then(function([r, g, b]) {
-          options.data = {
-            "power": "on",
-            "brightness": 0.10,
-            "color": rgb,
-            "power": "on",
-            "brightness": 0.10,
-            "color": rgbToHex(r, g, b)
-          };
+      addArtworkColor(mediaImage, { "power": "on", "brightness": 0.10 })
+        .then(function(state) {
+          options.data = state;
           axios(options)
             .then(function (response) {
               if (response.status == 200 || response.status == 207) {
@@ -95,13 +96,9 @@ app.post('/', upload.single('thumb'), function(req, res, next) {
       // Turn light on.
       console.log('Pausing ', mediaTitle);
       console.log('Turning lights up.');
-      ColorThief.getColor(mediaImage)
-        .then(function([r, g, b]) {
-          options.data = {
-            "power": "on",
-            "brightness": 0.5,
-            "color": rgbToHex(r, g, b)
-          };
+      addArtworkColor(mediaImage, { "power": "on", "brightness": 0.5 })
+        .then(function(state) {
+          options.data = state;
           axios(options)
             .then(function (response) {
               if (response.status == 200 || response.status == 207) {
