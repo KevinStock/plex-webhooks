@@ -22,8 +22,9 @@ function askForPairing() {
   rl.question('Enter your LIFX Group ID (or "done" to finish): ', (lifxGroupId) => {
     if (lifxGroupId.toLowerCase() === 'done') {
       // If the user is done, write the .env file and close the readline interface
-      fs.writeFileSync('config.json', JSON.stringify(config, null, 2));
-      console.log('config.json file created successfully.');
+      const configPath = process.env.PLEX_WEBHOOKS_CONFIG || 'config.json';
+      fs.writeFileSync(configPath, JSON.stringify(config, null, 2), { mode: 0o600 });
+      console.log(configPath + ' created successfully.');
       rl.close();
     } else {
       // Prompt the user for Plex Device Name
