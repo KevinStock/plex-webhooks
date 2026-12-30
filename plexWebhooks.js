@@ -2,7 +2,7 @@
 const express = require('express');
 const axios = require('axios');
 const multer = require('multer');
-const ColorThief = require('colorthief');
+const { getColor } = require('colorthief');
 const app = express();
 const upload = multer({
     dest: '/tmp/'
@@ -19,8 +19,15 @@ logger();
 // If the artwork can't be loaded, return the state without a color so the lights still change.
 function addArtworkColor(image, state) {
   return Promise.resolve()
-    .then(() => ColorThief.getColor(image))
-    .then(([r, g, b]) => ({ ...state, "color": rgbToHex(r, g, b) }))
+    .then(() => {
+      if (!image) throw new Error('no artwork address');
+      return axios.get(image, { responseType: 'arraybuffer', timeout: 10000 });
+    })
+    .then(response => getColor(Buffer.from(response.data)))
+    .then(color => {
+      const { r, g, b } = color.rgb();
+      return { ...state, "color": rgbToHex(r, g, b) };
+    })
     .catch(err => {
       console.log('Could not get artwork color, changing brightness only:', err && err.message || err);
       return state;
