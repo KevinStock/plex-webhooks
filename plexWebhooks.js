@@ -3,19 +3,34 @@ const express = require('express');
 const axios = require('axios');
 const multer = require('multer');
 const { getColor } = require('colorthief');
+const sharp = require('sharp');
 const app = express();
+// Artwork is only read once, so don't keep it in memory
+sharp.cache(false);
+app.disable('x-powered-by');
 // Plex attaches a thumbnail to some events. It isn't used, so discard it instead of saving it.
 const upload = multer({
   fileFilter: (req, file, cb) => cb(null, false)
 });
-// Set PLEX_WEBHOOKS_CONFIG to keep the config, which holds your tokens, outside the app's folder
-const config = require(process.env.PLEX_WEBHOOKS_CONFIG || './config.json');
+const { loadConfig } = require('./utils/config');
 const logger = require('./utils/logger');
 const { rgbToHex } = require('./utils/color');
 const { isKnownDevice, getKeyByValue } = require('./utils/device');
 
 // Initialize logger
 logger();
+
+// Load settings
+let config;
+try {
+  config = loadConfig();
+} catch (err) {
+  console.log('Could not start:', err.message);
+  process.exit(1);
+}
+if (!Object.keys(config.DEVICE_PAIRS).length) {
+  console.log('No devices are set up yet. Play something in Plex to see the UUID of its player here.');
+}
 
 // Add the artwork's main color to a light state.
 // If the artwork can't be loaded, return the state without a color so the lights still change.
@@ -25,7 +40,12 @@ function addArtworkColor(image, state) {
       if (!image) throw new Error('no artwork address');
       return axios.get(image, { responseType: 'arraybuffer', timeout: 10000 });
     })
-    .then(response => getColor(Buffer.from(response.data)))
+    // Shrink the artwork first: decoding a large poster at full size takes hundreds of megabytes
+    .then(response => sharp(response.data)
+      .resize(600, 600, { fit: 'inside', withoutEnlargement: true })
+      .png()
+      .toBuffer())
+    .then(image => getColor(image))
     .then(color => {
       const { r, g, b } = color.rgb();
       return { ...state, "color": rgbToHex(r, g, b) };
@@ -88,7 +108,8 @@ function parsePayload(req) {
   }
 }
 
-console.log('Listening...');
+// Used by the container's health check
+app.get('/health', (req, res) => res.send('OK'));
 
 app.post('/', upload.single('thumb'), function(req, res) {
   const payload = parsePayload(req);
@@ -143,4 +164,17 @@ app.post('/', upload.single('thumb'), function(req, res) {
   }
 });
 
-app.listen(3101);
+const server = app.listen(process.env.PORT || 3101, () => console.log('Listening...'));
+server.on('error', err => {
+  console.log('Could not start:', err.message);
+  process.exit(1);
+});
+
+// Stop promptly when asked to, for example by "docker compose down"
+for (const signal of ['SIGTERM', 'SIGINT']) {
+  process.on(signal, () => {
+    console.log('Stopping...');
+    server.close(() => process.exit(0));
+    server.closeAllConnections();
+  });
+}
