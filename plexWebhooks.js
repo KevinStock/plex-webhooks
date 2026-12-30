@@ -2,41 +2,37 @@
 const express = require('express');
 const axios = require('axios');
 const multer = require('multer');
-const ColorThief = require('colorthief');
+const { getColor } = require('colorthief');
 const app = express();
 const upload = multer({
     dest: '/tmp/'
 });
 const config = require('./config.json');
+const logger = require('./utils/logger');
+const { rgbToHex } = require('./utils/color');
+const { isKnownDevice, getKeyByValue } = require('./utils/device');
 
-// curtosey of leszek.hanusz on stackoverflow
-// https://stackoverflow.com/a/36887315
-// add timestamp to log messages
-var log = console.log;
+// Initialize logger
+logger();
 
-console.log = function () {
-    var first_parameter = arguments[0];
-    var other_parameters = Array.prototype.slice.call(arguments, 1);
-
-    function formatConsoleDate (date) {
-        var hour = date.getHours();
-        var minutes = date.getMinutes();
-        var seconds = date.getSeconds();
-        var milliseconds = date.getMilliseconds();
-
-        return '[' +
-               ((hour < 10) ? '0' + hour: hour) +
-               ':' +
-               ((minutes < 10) ? '0' + minutes: minutes) +
-               ':' +
-               ((seconds < 10) ? '0' + seconds: seconds) +
-               '.' +
-               ('00' + milliseconds).slice(-3) +
-               '] ';
-    }
-
-    log.apply(console, [formatConsoleDate(new Date()) + first_parameter].concat(other_parameters));
-};
+// Add the artwork's main color to a light state.
+// If the artwork can't be loaded, return the state without a color so the lights still change.
+function addArtworkColor(image, state) {
+  return Promise.resolve()
+    .then(() => {
+      if (!image) throw new Error('no artwork address');
+      return axios.get(image, { responseType: 'arraybuffer', timeout: 10000 });
+    })
+    .then(response => getColor(Buffer.from(response.data)))
+    .then(color => {
+      const { r, g, b } = color.rgb();
+      return { ...state, "color": rgbToHex(r, g, b) };
+    })
+    .catch(err => {
+      console.log('Could not get artwork color, changing brightness only:', err && err.message || err);
+      return state;
+    });
+}
 
 console.log('Listening...');
 
@@ -60,7 +56,7 @@ app.post('/', upload.single('thumb'), function(req, res, next) {
   console.log(`Player Name: ${payload.Player.title} (${payload.Player.uuid})`);
 
   // Actions for Known Devices
-  if (isKnownDevice(payload.Player.uuid) && payload.Metadata.type != 'track') {
+  if (isKnownDevice(payload.Player.uuid, config) && payload.Metadata.type != 'track') {
     var deviceConfig = config.DEVICE_PAIRS[getKeyByValue(config.DEVICE_PAIRS, payload.Player.uuid)];
     var light_group = deviceConfig.LifXGroup;
     var lightActionOnStop = deviceConfig.lightActionOnStop;
@@ -78,17 +74,9 @@ app.post('/', upload.single('thumb'), function(req, res, next) {
       // Turn light off.
       console.log('Playing ', mediaTitle);
       console.log('Turning lights down.');
-      options.data = {
-        "power": "on",
-        "brightness": 0.10
-      };
-      ColorThief.getColor(mediaImage)
-        .then(function([r, g, b]) {
-          options.data = {
-            "power": "on",
-            "brightness": 0.10,
-            "color": rgbToHex(r, g, b)
-          };
+      addArtworkColor(mediaImage, { "power": "on", "brightness": 0.10 })
+        .then(function(state) {
+          options.data = state;
           axios(options)
             .then(function (response) {
               if (response.status == 200 || response.status == 207) {
@@ -109,19 +97,15 @@ app.post('/', upload.single('thumb'), function(req, res, next) {
       })
       .catch(err => console.error(err));
     }
-
+  
     // Media Paused
     else if (payload.event == 'media.pause') {
       // Turn light on.
       console.log('Pausing ', mediaTitle);
       console.log('Turning lights up.');
-      ColorThief.getColor(mediaImage)
-        .then(function([r, g, b]) {
-          options.data = {
-            "power": "on",
-            "brightness": 0.5,
-            "color": rgbToHex(r, g, b)
-          };
+      addArtworkColor(mediaImage, { "power": "on", "brightness": 0.5 })
+        .then(function(state) {
+          options.data = state;
           axios(options)
             .then(function (response) {
               if (response.status == 200 || response.status == 207) {
@@ -142,7 +126,7 @@ app.post('/', upload.single('thumb'), function(req, res, next) {
         })
         .catch(err => console.error(err));
     }
-
+  
     // Media Stopped
     else if (payload.event == 'media.stop') {
       // Only turn the lights on if in the Living Room
@@ -172,22 +156,6 @@ app.post('/', upload.single('thumb'), function(req, res, next) {
     }
   }
   res.sendStatus(200);
-
-  // Function to check if Player is a known device
-  function isKnownDevice(uuid) {
-    return Object.values(config.DEVICE_PAIRS).some(device => device.PlexDeviceUUID === uuid);
-  }
-
-  // Function to get Key by Value from associative array
-  function getKeyByValue(object, value) {
-    return Object.keys(object).find(key => object[key].PlexDeviceUUID === value);
-  }
-
-  // Function to convert RGB to HEX
-  const rgbToHex = (r, g, b) => '#' + [r, g, b].map(x => {
-    const hex = x.toString(16)
-    return hex.length === 1 ? '0' + hex : hex
-  }).join('')
-});
-
-app.listen(3101);
+  });
+  
+  app.listen(3101);
