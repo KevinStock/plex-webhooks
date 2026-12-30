@@ -2,41 +2,109 @@
 
 This project allows you to control LIFX lights through Plex webhooks. It listens for events from Plex and adjusts the lighting based on the event type (play, pause, stop) and the device that triggered the event.
 
-## Installation
+You can run it in a container (recommended) or directly with Node.js. Both use the same settings.
 
-1. Clone this repository to your local machine.
-2. Navigate to the project directory.
-3. Run `npm install` to install all the necessary dependencies.
+## Before you start
 
-## Setup
+You need:
 
-1. Run `npm run setup` to start the setup process.
-2. You will be prompted to enter your Plex server URL, Plex Authentication Token, and LIFX Authentication Token. Enter these details as prompted.
-3. Next, you will be asked to enter a series of device pairings. For each pairing, you will need to enter a Plex Device UUID, a LIFX Group ID, and a light action on stop (either 'on' or 'off').
-4. Once you have entered all your pairings, type 'done' to finish the setup process. A `config.json` file will be created with your entered details.
+- Your Plex server's address, such as `http://192.168.1.10:32400`. Use its network address, not `localhost`.
+- A [Plex token](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/).
+- A [LIFX token](https://cloud.lifx.com/settings).
+- The name of the LIFX group to control.
 
-### Keeping your tokens private
+Clone this repository to a folder that no web server can read. On a Synology NAS, don't use `/volume1/web`: Synology's web server can read any file in it, whatever its permissions.
 
-`config.json` contains your Plex and LIFX tokens, so don't keep it in a folder that a web server can read, such as `/volume1/web` on a Synology NAS. File permissions don't help there, because Synology's web server can read any file. To keep the config somewhere else, set `PLEX_WEBHOOKS_CONFIG` to its full path for both `npm run setup` and `npm start`.
+## Settings
 
-## Running the Application
+Copy the example settings, then create one file for each token:
 
-1. Run `npm start` to start the application.
-2. The application will now listen for Plex webhook events and adjust your LIFX lights accordingly.
+```bash
+cp .env.example .env
+mkdir -m 700 secrets
+(umask 077; read -rsp 'Plex token: ' t && printf '%s' "$t" > secrets/plex_token; echo)
+(umask 077; read -rsp 'LIFX token: ' t && printf '%s' "$t" > secrets/lifx_token; echo)
+```
 
-## Additional Tools and Details
+The last two commands ask for the token, so it isn't shown or saved in your shell history. Git ignores `.env` and `secrets/`, and neither is copied into the container image.
 
-### Plex Device UUID
+Then edit `.env`:
 
-The `UuidHelper.js` script can be used to log the UUID of any device that triggers a Plex webhook event. This can be useful for finding the UUID of a device to use in the setup process. To use this script, run `node UuidHelper.js` and trigger a Plex webhook event from the device you want to find the UUID of.
+| Setting | Description |
+|---|---|
+| `PLEX_ADDRESS` | Full address of your Plex server |
+| `DEVICE_PAIRS` | Devices to control, as JSON on one line (see below) |
+| `PLEX_TOKEN_FILE`, `LIFX_TOKEN_FILE` | Files holding the tokens, when running directly |
+| `SECRETS_DIR` | Folder holding `plex_token` and `lifx_token`, for the container |
+| `PUID`, `PGID` | User and group that own the token files, for the container. Run `id -u` and `id -g` to find yours. |
+| `HOST_PORT` | Port to use on this computer, for the container. Defaults to 3101. |
+| `TZ` | Time zone for the container's log, such as `America/Chicago` |
 
-### Plex Auth Token
+When running directly, you can also set `PORT` to change the port, and `PLEX_TOKEN` and `LIFX_TOKEN` instead of the files. The files are safer, because other tools can display environment variables.
 
-See this page for instuctions on retrieving your Plex Auth token: https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/
+### Devices
 
-### Plex Webhooks
+Each device pairs a Plex player with a LIFX group. `lightActionOnStop` is `on` or `off`.
 
-See this page for details on setting up Plex Webhooks. The Plex URL used in this application is the full URL and port of your Plex instance (e.g. `http://192.168.1.10:32400`). Plex Webhooks should be setup according to where the plexWebhooks.js is accessible by Plex and the port plexWebhooks is running on, which is set to 3101.
+```bash
+DEVICE_PAIRS='[{"PlexDeviceUUID":"your-device-uuid","LifXGroup":"Living Room","lightActionOnStop":"off"}]'
+```
+
+To find a player's UUID, start the app with `DEVICE_PAIRS='[]'`, set up the webhook in Plex, and play something. The log shows the player's name and UUID. Add it to `.env`, then start the app again.
+
+## Run in a container
+
+You need Docker with Compose. Build and start it:
+
+```bash
+docker compose up -d --build
+```
+
+Check that it's running, and follow its log:
+
+```bash
+docker compose ps
+docker compose logs -f
+```
+
+After changing `.env` or a token, apply it:
+
+```bash
+docker compose up -d --force-recreate
+```
+
+To update the app, Node.js and the system packages:
+
+```bash
+git pull && docker compose build --pull --no-cache && docker compose up -d
+```
+
+To stop and remove it, run `docker compose down`.
+
+### Security
+
+The container runs as an ordinary user with a read-only file system, no Linux capabilities, no way to gain privileges, and a memory limit. Tokens are mounted as files, so they aren't in the image or in `docker inspect`.
+
+Plex webhooks have no password, so anyone who can reach the port can send events. Keep it on your home network, and don't forward it from your router.
+
+## Run directly
+
+You need Node.js 22.9 or later. Install the packages and start the app:
+
+```bash
+npm ci --omit=dev
+npm start
+```
+
+`npm start` reads `.env` from this folder.
+
+### Using config.json
+
+You can use a `config.json` file instead of `.env`. Run `npm run setup` to create one. It contains your tokens, so keep it private. To store it somewhere else, set `PLEX_WEBHOOKS_CONFIG` to its full path for both `npm run setup` and `npm start`. If you use both, environment variables take priority.
+
+## Set up Plex
+
+In Plex, go to **Settings > Webhooks** and add the address of the computer running this app, such as `http://192.168.1.10:3101`. Webhooks need a Plex Pass. See [Plex's guide](https://support.plex.tv/articles/115002267687-webhooks/).
 
 ## Author
 

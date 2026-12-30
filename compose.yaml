@@ -1,0 +1,40 @@
+name: plex-webhooks
+
+services:
+  plex-webhooks:
+    build: .
+    image: plex-webhooks:local
+    container_name: plex-webhooks
+    restart: unless-stopped
+    # Your user and group IDs, so the container can read the secret files
+    user: "${PUID:-1000}:${PGID:-1000}"
+    ports:
+      - "${HOST_PORT:-3101}:3101"
+    environment:
+      PLEX_ADDRESS: ${PLEX_ADDRESS:?Set PLEX_ADDRESS in .env}
+      DEVICE_PAIRS: ${DEVICE_PAIRS:-[]}
+      TZ: ${TZ:-UTC}
+      PLEX_TOKEN_FILE: /run/secrets/plex_token
+      LIFX_TOKEN_FILE: /run/secrets/lifx_token
+    secrets:
+      - plex_token
+      - lifx_token
+    init: true
+    # The app needs no special privileges and never writes to disk
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 384m
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "3"
+
+secrets:
+  plex_token:
+    file: ${SECRETS_DIR:-./secrets}/plex_token
+  lifx_token:
+    file: ${SECRETS_DIR:-./secrets}/lifx_token
