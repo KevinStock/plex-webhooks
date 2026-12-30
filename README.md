@@ -15,6 +15,10 @@ This project allows you to control LIFX lights through Plex webhooks. It listens
 3. Next, you will be asked to enter a series of device pairings. For each pairing, you will need to enter a Plex Device UUID, a LIFX Group ID, and a light action on stop (either 'on' or 'off').
 4. Once you have entered all your pairings, type 'done' to finish the setup process. A `config.json` file will be created with your entered details.
 
+### Keeping your tokens private
+
+`config.json` contains your Plex and LIFX tokens, so don't keep it in a folder that a web server can read, such as `/volume1/web` on a Synology NAS. File permissions don't help there, because Synology's web server can read any file. To keep the config somewhere else, set `PLEX_WEBHOOKS_CONFIG` to its full path for both `npm run setup` and `npm start`.
+
 ## Running the Application
 
 1. Run `npm start` to start the application.

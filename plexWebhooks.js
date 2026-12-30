@@ -8,7 +8,8 @@ const app = express();
 const upload = multer({
   fileFilter: (req, file, cb) => cb(null, false)
 });
-const config = require('./config.json');
+// Set PLEX_WEBHOOKS_CONFIG to keep the config, which holds your tokens, outside the app's folder
+const config = require(process.env.PLEX_WEBHOOKS_CONFIG || './config.json');
 const logger = require('./utils/logger');
 const { rgbToHex } = require('./utils/color');
 const { isKnownDevice, getKeyByValue } = require('./utils/device');
